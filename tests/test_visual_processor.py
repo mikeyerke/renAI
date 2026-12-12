@@ -45,7 +45,7 @@ class TestVisualProcessor:
     @pytest.fixture
     def visual_processor(self, mock_llm_engine):
         """Create VisualProcessor instance."""
-        return VisualProcessor(llm_engine=mock_llm_engine, provider="openai", model="gpt-4o")
+        return VisualProcessor(llm_engine=mock_llm_engine)
 
     @pytest.mark.asyncio
     async def test_extract_metadata_from_image(self, visual_processor, tmp_path):

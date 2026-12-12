@@ -28,16 +28,12 @@ class VisualProcessor:
     def __init__(
         self,
         llm_engine: LLMEngine | None = None,
-        provider: str = "deepinfra",
-        model: str = "",
         vision_max_pages: int = 3,
         image_max_size: int = 1024,
         image_quality: int = 85,
         vision_dpi: int = 150,
     ):
         self.llm_engine = llm_engine
-        self.provider = provider
-        self.model = model or (llm_engine.model_name if llm_engine else "")
         self.image_max_size = image_max_size
         self.image_quality = image_quality
         self.vision_max_pages = vision_max_pages

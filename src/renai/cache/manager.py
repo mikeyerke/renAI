@@ -164,8 +164,8 @@ class TextCacheKey(NamedTuple):
       OCR-produced row was served to vision requests; #246).
     - ``settings_fingerprint``: digest of the extraction settings that change
       the produced text (target length, extraction mode, head ratio, page
-      limit, extractor backend, OCR language/DPI/PSM). See
-      :func:`text_settings_fingerprint`.
+      limit, extractor backend, sufficiency threshold, plain-text read cap,
+      OCR language/DPI/PSM). See :func:`text_settings_fingerprint`.
 
     The ``v2`` marker makes rows written by earlier versions (keyed
     ``{hash}.txt`` / ``{hash}_ocr_mutool.txt``) natural misses that are simply
@@ -187,6 +187,8 @@ def text_settings_fingerprint(
     ocr_lang: str,
     ocr_dpi: int,
     ocr_psm: int,
+    min_sufficient_text: int = 100,
+    max_text_read_size: int = 1_000_000,
     ocr_enhanced: bool = False,
     use_mutool: bool = False,
     ocr_head_pages: int = 0,
@@ -198,6 +200,12 @@ def text_settings_fingerprint(
 
     Any change to one of these settings must produce a text-cache miss so the
     previously trimmed/cached text is re-extracted under the new settings.
+
+    ``min_sufficient_text`` decides whether primary extraction is deemed
+    sufficient or the OCR/quarantine fallback fires (so the same key must not
+    serve primary text under one threshold and OCR text under another);
+    ``max_text_read_size`` caps plain-text reads (changing it truncates the
+    produced text).
     """
     payload = json.dumps(
         [
@@ -209,6 +217,8 @@ def text_settings_fingerprint(
             str(ocr_lang or ""),
             int(ocr_dpi),
             int(ocr_psm),
+            int(min_sufficient_text),
+            int(max_text_read_size),
             bool(ocr_enhanced),
             bool(use_mutool),
             int(ocr_head_pages),

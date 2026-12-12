@@ -186,7 +186,8 @@ class TextExtractor:
             # move-to-folder runs produce different text for the same file, so
             # they must never share a row. The settings fingerprint covers every
             # knob that changes the produced text (length, mode, head ratio,
-            # pages, extractor backend, OCR language/DPI/PSM).
+            # pages, extractor backend, sufficiency threshold, plain-text read
+            # cap, OCR language/DPI/PSM).
             ocr = self.ocr_engine.text_cache_fingerprint_inputs()
             cache_key = TextCacheKey(
                 file_hash=file_hash,
@@ -197,6 +198,8 @@ class TextExtractor:
                     head_ratio=self.head_ratio,
                     extraction_pages=self.extraction_pages,
                     extractor=self.extractor_name,
+                    min_sufficient_text=self.min_sufficient_text,
+                    max_text_read_size=get_max_text_read_size(),
                     # Engine-owned OCR knobs arrive through one explicit seam;
                     # explicit kwargs keep any future field drift a type error.
                     ocr_lang=ocr.ocr_lang,

@@ -154,11 +154,11 @@ async def setup_engines(
         call_policy=call_policy,
     )
 
-    # Determine vision provider & model
-    from renai.config import get_effective_vision_model, get_effective_vision_provider
-
-    vision_provider = config.vision_provider or get_effective_vision_provider()
-    vision_model_name = config.vision_model or get_effective_vision_model(vision_provider)
+    # Vision provider & model resolve on the config (SSoT), matching the
+    # CLI guard — the pipeline can never build a different vision engine
+    # than the one the guard validated.
+    vision_provider = config.effective_vision_provider
+    vision_model_name = config.effective_vision_model
 
     # Mirror the CLI's vision guard: only demand a working vision provider when
     # vision output is actually requested. Stale vision config must not break

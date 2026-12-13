@@ -158,6 +158,29 @@ class ProcessingConfig(BaseModel):
         """
         return self.fallback_mode == FallbackMode.VISION or self.rename_images
 
+    @property
+    def effective_vision_provider(self) -> str:
+        """Resolved vision provider: explicit override, else the main provider (SSoT).
+
+        Single source of truth for the precedence previously duplicated across
+        the CLI warning panel, the CLI vision guard, and ``setup_engines``.
+        """
+        from renai.config import get_effective_vision_provider  # lazy: config <-> models cycle
+
+        return self.vision_provider or get_effective_vision_provider()
+
+    @property
+    def effective_vision_model(self) -> str | None:
+        """Resolved vision model: explicit override, else the effective provider's model (SSoT).
+
+        ``get_effective_vision_model`` only honors a stored ``vision_model``
+        that belongs to the effective provider, so the resolution must chain
+        through :attr:`effective_vision_provider`.
+        """
+        from renai.config import get_effective_vision_model  # lazy: config <-> models cycle
+
+        return self.vision_model or get_effective_vision_model(self.effective_vision_provider)
+
 
 _LANGUAGE_ALIASES: dict[str, str] = {
     "turkish": "tr",

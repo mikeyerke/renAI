@@ -80,7 +80,7 @@ class BookProcessor:
         return TextExtractor(
             ocr_engine=self.ocr_engine,
             extractor_name=extractor_name,
-            target_length=self.target_length,
+            target_length=self.config.text_length,
             text_extraction=self.config.text_extraction,
             extraction_pages=self.config.extraction_pages,
             head_ratio=self.config.head_ratio,

@@ -29,7 +29,6 @@ class TestVisualProcessor:
     def mock_llm_engine(self):
         """Create mock LLM engine with async methods."""
         engine = MagicMock()
-        engine.model_name = "gpt-4o"
 
         # Async methods
         engine.get_book_metadata_from_image = AsyncMock(

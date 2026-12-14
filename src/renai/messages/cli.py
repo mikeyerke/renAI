@@ -93,11 +93,6 @@ class Error:
 
 
 class Help:
-    PROCESS = "Process files in a directory."
-    EVALUATE = "Evaluate multiple models and providers."
-    LIST_PROVIDERS = "List available LLM providers."
-    CLEAR_CACHE = "Clear the cache directory."
-    INIT = "Initialize renAI setup wizard."
     DIRECTORY = "Directory to process"
     MODE = (
         "Action: 'rename' (renames files), 'organize' (moves to category), "

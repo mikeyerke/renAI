@@ -174,10 +174,7 @@ def display_warnings(
     # warns when the catalog lookup failed at guard time — and it must name
     # the model that will actually run vision, including CLI overrides.
     if config.is_vision_required:
-        from renai.config import get_effective_vision_model, get_effective_vision_provider
-
-        eff_v_provider = config.vision_provider or get_effective_vision_provider()
-        effective_vision_model = config.vision_model or get_effective_vision_model(eff_v_provider)
+        effective_vision_model = config.effective_vision_model
         if effective_vision_model:
             vision_ok = _vision_support_for(effective_vision_model)
             if vision_ok is False:
@@ -274,15 +271,14 @@ def check_vision_model_guard(config: ProcessingConfig) -> None:
 
     Derives everything from the built ``ProcessingConfig`` so the CLI guard
     and the pipeline share a single resolution path (``is_vision_required``,
-    ``vision_provider`` / ``vision_model`` with effective fallbacks).
+    ``effective_vision_provider`` / ``effective_vision_model``).
     """
     if not config.is_vision_required:
         return
 
-    from renai.config import get_effective_vision_model, get_effective_vision_provider
-
-    eff_v_provider = config.vision_provider or get_effective_vision_provider()
-    eff_v_model = config.vision_model or get_effective_vision_model(eff_v_provider)
+    # Resolution lives on the config (SSoT), so the CLI guard and the
+    # pipeline can never disagree about which vision model will run.
+    eff_v_model = config.effective_vision_model
 
     if not eff_v_model:
         _display_vision_missing_error(msg.Error.VISION_REASON_NOT_CONFIGURED)

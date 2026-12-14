@@ -1254,5 +1254,150 @@ class TestGetEffectiveVisionModel:
             assert result == "llama3-default"
 
 
+class TestProcessingConfigEffectiveVisionTarget:
+    """Test ProcessingConfig.effective_vision_provider / effective_vision_model (SSoT).
+
+    These properties are the single source of truth for the vision-target
+    precedence previously duplicated across the CLI warning panel, the CLI
+    vision guard, and ``setup_engines`` (orchestrator). The lazy imports
+    resolve through the ``renai.config`` module attribute at call time, so
+    patches on ``renai.config.*`` stay visible — the same resolution
+    semantics the replaced call sites had.
+    """
+
+    def test_effective_vision_provider_returns_explicit_override(self):
+        """A config-level vision_provider wins and settings are not consulted."""
+        # Arrange
+        from renai.models.schemas import ProcessingConfig
+
+        config = ProcessingConfig(vision_provider="openrouter")
+
+        with patch("renai.config.get_effective_vision_provider") as mock_settings_resolve:
+            # Act
+            result = config.effective_vision_provider
+
+            # Assert
+            assert result == "openrouter"
+            mock_settings_resolve.assert_not_called()
+
+    def test_effective_vision_provider_falls_back_to_settings(self):
+        """An unset config vision_provider resolves through settings lazily."""
+        # Arrange
+        from renai.models.schemas import ProcessingConfig
+
+        config = ProcessingConfig(vision_provider=None)
+
+        with patch(
+            "renai.config.get_effective_vision_provider", return_value="deepinfra"
+        ) as mock_settings_resolve:
+            # Act
+            result = config.effective_vision_provider
+
+            # Assert
+            assert result == "deepinfra"
+            mock_settings_resolve.assert_called_once_with()
+
+    def test_effective_vision_model_returns_explicit_override(self):
+        """A config-level vision_model wins and settings are not consulted."""
+        # Arrange
+        from renai.models.schemas import ProcessingConfig
+
+        config = ProcessingConfig(vision_model="gpt-4o")
+
+        with patch("renai.config.get_effective_vision_model") as mock_settings_resolve:
+            # Act
+            result = config.effective_vision_model
+
+            # Assert
+            assert result == "gpt-4o"
+            mock_settings_resolve.assert_not_called()
+
+    def test_effective_vision_model_chains_through_effective_provider(self):
+        """An unset vision_model resolves against the resolved provider, not a raw one.
+
+        The stored settings model only applies when it belongs to the
+        effective provider, so the property must pass the resolved provider
+        into the settings resolver.
+        """
+        # Arrange
+        from renai.models.schemas import ProcessingConfig
+
+        config = ProcessingConfig(vision_provider="openrouter", vision_model=None)
+
+        with (
+            patch("renai.config.get_effective_vision_provider", return_value="openrouter"),
+            patch(
+                "renai.config.get_effective_vision_model", return_value="openai/gpt-4-vision"
+            ) as mock_settings_resolve,
+        ):
+            # Act
+            result = config.effective_vision_model
+
+            # Assert
+            assert result == "openai/gpt-4-vision"
+            mock_settings_resolve.assert_called_once_with("openrouter")
+
+    def test_effective_vision_target_composes_real_settings(self):
+        """Composes both resolvers against real settings, honoring the belonging rule.
+
+        Mirrors ``TestGetEffectiveVisionModel``: patches the underlying
+        ``app_settings`` / ``provider_settings`` instead of the resolvers, so
+        the property is exercised end to end. A stored settings ``vision_model``
+        only applies when it belongs to the effective provider.
+        """
+        # Arrange
+        from renai.config import app_settings, provider_settings
+        from renai.models.schemas import ProcessingConfig
+
+        with (
+            patch.object(app_settings, "vision_provider", "openrouter"),
+            patch.object(app_settings, "vision_model", "openai/gpt-4-vision"),
+            patch.object(app_settings, "provider", "deepinfra"),
+            patch.object(provider_settings, "openrouter_model", "openrouter-default"),
+            patch.object(provider_settings, "deepinfra_model", "meta-llama/Llama-3-Vision"),
+        ):
+            # Act / Assert: provider inherited from settings, stored model belongs to it
+            inherited = ProcessingConfig()
+            assert inherited.effective_vision_provider == "openrouter"
+            assert inherited.effective_vision_model == "openai/gpt-4-vision"
+
+            # Act / Assert: explicit provider override makes the stored model foreign
+            overridden = ProcessingConfig(vision_provider="deepinfra")
+            assert overridden.effective_vision_provider == "deepinfra"
+            assert overridden.effective_vision_model == "meta-llama/Llama-3-Vision"
+
+    def test_effective_vision_model_short_circuits_on_explicit_model(self):
+        """An explicit vision_model must not resolve the provider at all."""
+        # Arrange
+        from renai.models.schemas import ProcessingConfig
+
+        config = ProcessingConfig(vision_model="gpt-4o")
+
+        with patch(
+            "renai.config.get_effective_vision_provider",
+            side_effect=AssertionError("provider must not be resolved"),
+        ) as mock_provider_resolve:
+            # Act
+            result = config.effective_vision_model
+
+            # Assert
+            assert result == "gpt-4o"
+            mock_provider_resolve.assert_not_called()
+
+    def test_effective_vision_properties_are_not_serialized_fields(self):
+        """The resolution stays derived state: it must never leak into model_dump."""
+        # Arrange
+        from renai.models.schemas import ProcessingConfig
+
+        config = ProcessingConfig(vision_provider="openrouter", vision_model="gpt-4o")
+
+        # Act
+        dumped = config.model_dump()
+
+        # Assert
+        assert "effective_vision_provider" not in dumped
+        assert "effective_vision_model" not in dumped
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

@@ -184,11 +184,11 @@ def text_settings_fingerprint(
     head_ratio: float,
     extraction_pages: int,
     extractor: str,
+    min_sufficient_text: int,
+    max_text_read_size: int,
     ocr_lang: str,
     ocr_dpi: int,
     ocr_psm: int,
-    min_sufficient_text: int = 100,
-    max_text_read_size: int = 1_000_000,
     ocr_enhanced: bool = False,
     use_mutool: bool = False,
     ocr_head_pages: int = 0,
@@ -205,7 +205,8 @@ def text_settings_fingerprint(
     sufficient or the OCR/quarantine fallback fires (so the same key must not
     serve primary text under one threshold and OCR text under another);
     ``max_text_read_size`` caps plain-text reads (changing it truncates the
-    produced text).
+    produced text). Both are required so callers cannot fall back on a
+    duplicated default that drifts from ``AppSettings``.
     """
     payload = json.dumps(
         [

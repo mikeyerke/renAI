@@ -10,6 +10,7 @@ from typing import cast
 
 from ..cache.manager import MetadataCacheKey
 from ..cache.middleware import MetadataRequest, is_image_mode, with_metadata_cache
+from ..config import get_max_text_read_size
 from ..config.folder_rules import FolderRule, get_folder_rule_for, rule_cache_signature
 from ..engines.llm import LLMEngine
 from ..engines.ocr import OCREngine
@@ -61,6 +62,10 @@ class BookProcessor:
         self.target_length = config.text_length
         self.extractor_name = config.extractor
         self.move_scan_failures = config.move_scan_failures
+        # Resolved once at construction so the extractor never reads the
+        # settings singleton at call time (also keeps the text-cache key and
+        # the plain-text read cap in lockstep).
+        self.max_text_read_size = get_max_text_read_size()
 
         self.text_extractor = TextExtractor(
             ocr_engine=ocr_engine,
@@ -70,6 +75,7 @@ class BookProcessor:
             extraction_pages=config.extraction_pages,
             head_ratio=config.head_ratio,
             min_sufficient_text=config.min_sufficient_text,
+            max_text_read_size=self.max_text_read_size,
         )
         self.visual_processor = VisualProcessor(
             llm_engine=self.vision_llm_engine,
@@ -127,6 +133,7 @@ class BookProcessor:
             extraction_pages=self.config.extraction_pages,
             head_ratio=self.config.head_ratio,
             min_sufficient_text=self.config.min_sufficient_text,
+            max_text_read_size=self.max_text_read_size,
         )
         self.text_extractor.apply_run_state(run_state)
 

@@ -31,7 +31,7 @@ The text cache key is generated using:
 | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------ |
 | `file_hash`            | SHA256 hash of file content                                                                                                                                                          | `abc123def456`      |
 | `fallback`             | The requested fallback mode (`ocr`/`vision`/`move`/`none`) — always present, because each mode produces different text for the same file (#246)                                      | `ocr`               |
-| `settings_fingerprint` | 16-hex SHA256 prefix over the settings that change extracted text: text length, extraction mode, head ratio, page limit, extractor, OCR language/DPI/PSM, OCR-enhanced and mutool flags | `9f2c1e07a4b3d6f8` |
+| `settings_fingerprint` | 16-hex SHA256 prefix over the settings that change extracted text: text length, extraction mode, head ratio, page limit, extractor, sufficiency threshold, plain-text read cap, OCR language/DPI/PSM, OCR-enhanced and mutool flags | `9f2c1e07a4b3d6f8` |
 
 **Examples:**
 

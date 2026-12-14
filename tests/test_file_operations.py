@@ -619,6 +619,45 @@ class TestUndoJournal:
         assert result.failed == 1
         assert len(_load_undo_entries(tmp_path)) == 0
 
+    def test_overlapping_run_scopes_attribute_entries_independently(self, tmp_path):
+        """Overlapping run scopes keep separate run ids.
+
+        Library callers can run pipelines concurrently (asyncio.gather over
+        run_pipeline); the old module-global run id attributed every entry to
+        whichever run started last, so one `undo` reverted a mixture."""
+        from renai.file_ops.operations import (
+            _load_undo_entries,
+            record_undo_entry,
+            undo_run_scope,
+        )
+
+        with undo_run_scope() as outer_id:
+            record_undo_entry(tmp_path / "o1", tmp_path / "o2", cache_dir=tmp_path)
+            with undo_run_scope() as inner_id:
+                record_undo_entry(tmp_path / "i1", tmp_path / "i2", cache_dir=tmp_path)
+            record_undo_entry(tmp_path / "o3", tmp_path / "o4", cache_dir=tmp_path)
+
+        entries = _load_undo_entries(tmp_path)
+        by_id = {e["run_id"] for e in entries}
+        assert by_id == {outer_id, inner_id}
+        assert sum(1 for e in entries if e["run_id"] == inner_id) == 1
+
+    def test_run_scope_resets_after_exit(self, tmp_path):
+        """A finished (or failed-setup) run must not claim later entries.
+
+        run_pipeline scopes the id inside its try block, so a failed
+        setup_engines call leaves no run id attached to the caller's context;
+        entries recorded outside any scope get a fresh per-entry id."""
+        from renai.file_ops.operations import _load_undo_entries, record_undo_entry, undo_run_scope
+
+        with undo_run_scope() as scoped_id:
+            pass
+        record_undo_entry(tmp_path / "a", tmp_path / "b", cache_dir=tmp_path)
+
+        entries = _load_undo_entries(tmp_path)
+        assert len(entries) == 1
+        assert entries[0]["run_id"] != scoped_id
+
     def test_undo_reaches_older_run_after_missing_file_in_newest_run(self, tmp_path):
         """Deleting one renamed file from the newest run must not block older runs (#285)."""
         import renai.file_ops.operations as ops

@@ -38,7 +38,7 @@ from renai.config.constants import EVAL_LOG_FILE
 from renai.engines.llm import LLMCallPolicy, LLMEngine
 from renai.engines.ocr import OCREngine
 from renai.exceptions import ConfigurationError
-from renai.file_ops.operations import begin_undo_run
+from renai.file_ops.operations import undo_run_scope
 from renai.logging_config import paused_console_logging
 from renai.messages import orchestrator as orch_msg
 from renai.models import ProcessingResult
@@ -428,10 +428,6 @@ async def run_pipeline(
     if config is None:
         config = ProcessingConfig()
 
-    # Every file moved by this pipeline shares one undo run id, so a later
-    # `renai undo` reverts exactly this run (issue #243).
-    begin_undo_run()
-
     # 1. Setup. Plain 3-tuple unpack (not attribute access): a substitute
     # setup_engines returning the historical plain tuple must keep working.
     _ocr_engine, _llm_engine, processor = await setup_engines(provider, model, config)
@@ -440,47 +436,52 @@ async def run_pipeline(
     eval_log = EvaluationLog()
 
     try:
-        await processor.setup_move_folders(root_dir)
+        # Every file moved by this pipeline shares one undo run id, so a later
+        # `renai undo` reverts exactly this run (issue #243). Scoped inside the
+        # try: a failed setup must not leave the run id attached to this async
+        # context, and overlapping in-process runs keep separate ids.
+        with undo_run_scope():
+            await processor.setup_move_folders(root_dir)
 
-        # 2. Collection (KeyboardInterrupt propagates to the CLI, which owns exit UX).
-        # The directory walk is blocking I/O (rglob over potentially large or
-        # network trees), so it runs off the event loop like every other
-        # filesystem step in the pipeline. The stop event lets a cancelled run
-        # break the worker out instead of blocking shutdown until the walk ends.
-        stop_event = threading.Event()
-        try:
-            file_paths = await asyncio.to_thread(
-                collect_files,
-                root_dir,
+            # 2. Collection (KeyboardInterrupt propagates to the CLI, which owns exit UX).
+            # The directory walk is blocking I/O (rglob over potentially large or
+            # network trees), so it runs off the event loop like every other
+            # filesystem step in the pipeline. The stop event lets a cancelled run
+            # break the worker out instead of blocking shutdown until the walk ends.
+            stop_event = threading.Event()
+            try:
+                file_paths = await asyncio.to_thread(
+                    collect_files,
+                    root_dir,
+                    processor,
+                    config.recursive,
+                    config.rename_images,
+                    stop_event,
+                )
+            except asyncio.CancelledError:
+                stop_event.set()
+                raise
+            if progress_tracker is not None:
+                progress_tracker["total"] = len(file_paths)
+
+            console.print()
+
+            # 3. Execution Loop
+            results = await _execute_processing_loop(
                 processor,
-                config.recursive,
-                config.rename_images,
-                stop_event,
+                file_paths,
+                provider,
+                model,
+                config,
+                progress_tracker=progress_tracker,
+                eval_log=eval_log,
             )
-        except asyncio.CancelledError:
-            stop_event.set()
-            raise
-        if progress_tracker is not None:
-            progress_tracker["total"] = len(file_paths)
 
-        console.print()
+            # 4. Final Summary Card (Static, will stay in terminal history)
+            if not config.benchmark and results:
+                print_final_summary(results, config.dry_run, console=console)
 
-        # 3. Execution Loop
-        results = await _execute_processing_loop(
-            processor,
-            file_paths,
-            provider,
-            model,
-            config,
-            progress_tracker=progress_tracker,
-            eval_log=eval_log,
-        )
-
-        # 4. Final Summary Card (Static, will stay in terminal history)
-        if not config.benchmark and results:
-            print_final_summary(results, config.dry_run, console=console)
-
-        return results
+            return results
     finally:
         # Flushing in `finally` guarantees buffered evaluation entries reach
         # disk even on KeyboardInterrupt or an unexpected mid-loop error.

@@ -271,7 +271,7 @@ def check_vision_model_guard(config: ProcessingConfig) -> None:
 
     Derives everything from the built ``ProcessingConfig`` so the CLI guard
     and the pipeline share a single resolution path (``is_vision_required``,
-    ``vision_provider`` / ``vision_model`` with effective fallbacks).
+    ``effective_vision_provider`` / ``effective_vision_model``).
     """
     if not config.is_vision_required:
         return

@@ -273,17 +273,15 @@ def _configure_standard_provider(
 ) -> None:
     """Configure credentials and models for a standard provider."""
     base_url = ""
-    if selected_provider not in ["deepinfra", "openrouter", "openai"]:
+    if selected_provider not in ["deepinfra", "openai", "openrouter"]:
         catalog_api = None
         if providers_catalog and selected_provider in providers_catalog:
             catalog_api = providers_catalog[selected_provider].get("api")
         base_url = _prompt_base_url(selected_provider, default_url=catalog_api)
-    elif selected_provider == "openai":
-        base_url = "https://api.openai.com/v1"
-    elif selected_provider == "deepinfra":
-        base_url = "https://api.deepinfra.com/v1/openai"
-    elif selected_provider == "openrouter":
-        base_url = "https://openrouter.ai/api/v1"
+    else:
+        # The three no-prompt providers take their URL from the wizard-rules
+        # mapping (SSoT); hardcoding it here would let the copies drift.
+        base_url = KNOWN_PROVIDER_BASE_URLS[selected_provider]
 
     api_key = _prompt_and_validate_api_key(selected_provider, base_url)
 

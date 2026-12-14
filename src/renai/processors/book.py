@@ -47,40 +47,16 @@ class BookProcessor:
         self.config = self._normalize_evaluate_config(config)
         self.llm_engine = llm_engine
         self.vision_llm_engine = vision_llm_engine or llm_engine
-        self.provider = getattr(llm_engine, "provider", "") if llm_engine else ""
-        self.model = getattr(llm_engine, "model_name", "") if llm_engine else ""
-        self.vision_provider = (
-            getattr(self.vision_llm_engine, "provider", self.provider)
-            if self.vision_llm_engine
-            else self.provider
-        )
-        self.vision_model = (
-            getattr(self.vision_llm_engine, "model_name", self.model)
-            if self.vision_llm_engine
-            else self.model
-        )
         self.target_length = config.text_length
         self.extractor_name = config.extractor
-        self.move_scan_failures = config.move_scan_failures
         # Resolved once at construction so the extractor never reads the
         # settings singleton at call time (also keeps the text-cache key and
         # the plain-text read cap in lockstep).
         self.max_text_read_size = get_max_text_read_size()
 
-        self.text_extractor = TextExtractor(
-            ocr_engine=ocr_engine,
-            extractor_name=config.extractor,
-            target_length=config.text_length,
-            text_extraction=config.text_extraction,
-            extraction_pages=config.extraction_pages,
-            head_ratio=config.head_ratio,
-            min_sufficient_text=config.min_sufficient_text,
-            max_text_read_size=self.max_text_read_size,
-        )
+        self.text_extractor = self._build_text_extractor(config.extractor)
         self.visual_processor = VisualProcessor(
             llm_engine=self.vision_llm_engine,
-            provider=self.vision_provider,
-            model=self.vision_model,
             vision_max_pages=config.vision_max_pages,
             image_max_size=config.vision_image_max_size,
             image_quality=config.vision_image_quality,
@@ -93,6 +69,48 @@ class BookProcessor:
         self.scan_failed_files: set[Path] = set()
         # Single registry of extractable extensions (owned by text_extractor).
         self.supported_extensions = SUPPORTED_EXTENSIONS
+
+    def _build_text_extractor(self, extractor_name: str) -> TextExtractor:
+        """Build a TextExtractor from the processor's config — the single recipe.
+
+        ``__init__`` and :meth:`swap_extractor` must construct extractors
+        identically, so a new extractor knob is added here exactly once and
+        can never drift between construction and a benchmark mid-run swap.
+        """
+        return TextExtractor(
+            ocr_engine=self.ocr_engine,
+            extractor_name=extractor_name,
+            target_length=self.config.text_length,
+            text_extraction=self.config.text_extraction,
+            extraction_pages=self.config.extraction_pages,
+            head_ratio=self.config.head_ratio,
+            min_sufficient_text=self.config.min_sufficient_text,
+            max_text_read_size=self.max_text_read_size,
+        )
+
+    @property
+    def provider(self) -> str:
+        """Text engine's provider, read live from the engine (no snapshot)."""
+        return getattr(self.llm_engine, "provider", "") if self.llm_engine else ""
+
+    @property
+    def model(self) -> str:
+        """Text engine's model, read live from the engine (no snapshot)."""
+        return getattr(self.llm_engine, "model_name", "") if self.llm_engine else ""
+
+    @property
+    def vision_provider(self) -> str:
+        """Vision engine's provider; falls back to the text engine's identity."""
+        if self.vision_llm_engine:
+            return getattr(self.vision_llm_engine, "provider", self.provider)
+        return self.provider
+
+    @property
+    def vision_model(self) -> str:
+        """Vision engine's model; falls back to the text engine's identity."""
+        if self.vision_llm_engine:
+            return getattr(self.vision_llm_engine, "model_name", self.model)
+        return self.model
 
     @staticmethod
     def _normalize_evaluate_config(config: ProcessingConfig) -> ProcessingConfig:
@@ -125,16 +143,7 @@ class BookProcessor:
         """
         run_state = self.text_extractor.capture_run_state()
         self.extractor_name = extractor_name
-        self.text_extractor = TextExtractor(
-            ocr_engine=self.ocr_engine,
-            extractor_name=extractor_name,
-            target_length=self.target_length,
-            text_extraction=self.config.text_extraction,
-            extraction_pages=self.config.extraction_pages,
-            head_ratio=self.config.head_ratio,
-            min_sufficient_text=self.config.min_sufficient_text,
-            max_text_read_size=self.max_text_read_size,
-        )
+        self.text_extractor = self._build_text_extractor(extractor_name)
         self.text_extractor.apply_run_state(run_state)
 
     async def setup_move_folders(self, root_dir: Path) -> None:

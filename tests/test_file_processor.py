@@ -362,7 +362,7 @@ class TestBookProcessor:
         mock_build_vision.assert_called_once_with(metadata, ".pdf", 200, template=None)
 
     def test_model_resolution_from_engine(self, mock_ocr, mock_llm):
-        """Test that processor.model is derived from llm_engine.model_name, not config."""
+        """processor.model is read live from the engine, not snapshotted from config."""
         mock_llm.provider = "deepinfra"
         mock_llm.model_name = "resolved-model"
 
@@ -370,6 +370,21 @@ class TestBookProcessor:
 
         assert processor.model == "resolved-model"
         assert processor.provider == "deepinfra"
+
+        # No snapshot: the engine owns identity, so a later engine change wins.
+        mock_llm.model_name = "renamed-after-construction"
+        mock_llm.provider = "openrouter"
+        assert processor.model == "renamed-after-construction"
+        assert processor.provider == "openrouter"
+
+    def test_identity_without_engines_is_empty(self, mock_ocr):
+        """No LLM engine attached: identity properties return empty strings."""
+        processor = BookProcessor(mock_ocr, ProcessingConfig(), llm_engine=None)
+
+        assert processor.provider == ""
+        assert processor.model == ""
+        assert processor.vision_provider == ""
+        assert processor.vision_model == ""
 
     def test_vision_model_fallback_to_text_engine(self, mock_ocr, mock_llm):
         """Test that vision_provider/vision_model fall back to text engine when no vision engine."""

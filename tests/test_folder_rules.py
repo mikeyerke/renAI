@@ -11,6 +11,7 @@ Covers:
 
 import logging
 import os
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -299,14 +300,14 @@ categories = ["Deep"]
             assert get_folder_rule_for(tmp_path / "book.pdf") is None
 
     def test_differing_case_matches_on_folding_platforms(self, tmp_path):
-        """Different-case rule paths match only where os.path.normcase folds case."""
+        """Different-case rule paths follow the platform matching policy."""
         base = tmp_path / "Base"
         user = _write_rules_file(
             tmp_path, f'[[rules]]\npath = "{_toml_path(base)}"\ncategories = ["Folded"]\n'
         )
         with _patched_layers(user):
             rule = get_folder_rule_for(tmp_path / "base" / "x.pdf")
-        folds = os.path.normcase("A") == os.path.normcase("a")
+        folds = sys.platform == "darwin" or os.path.normcase("A") == os.path.normcase("a")
         if folds:
             assert rule is not None
             assert "Folded" in rule.categories["en"]
@@ -328,9 +329,18 @@ class TestIsPathPrefix:
     def test_root_prefix_matches_all(self):
         assert fr._is_path_prefix(Path("/data/x"), Path("/")) is True
 
-    def test_case_folding_follows_normcase(self):
-        folds = os.path.normcase("A") == os.path.normcase("a")
+    def test_case_folding_follows_platform(self):
+        folds = sys.platform == "darwin" or os.path.normcase("A") == os.path.normcase("a")
         assert fr._is_path_prefix(Path("/Data/X/y"), Path("/data/x")) is folds
+
+    @pytest.mark.parametrize(("platform", "matches"), [("darwin", True), ("linux", False)])
+    def test_case_folding_platform_policy(self, platform, matches):
+        # Simulate a POSIX host so this checks both branches on every CI platform.
+        with (
+            patch.object(fr.sys, "platform", platform),
+            patch.object(fr.os.path, "normcase", side_effect=lambda path: path),
+        ):
+            assert fr._is_path_prefix(Path("/Data/X/y"), Path("/data/x")) is matches
 
 
 # ---------------------------------------------------------------------------

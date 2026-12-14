@@ -800,6 +800,8 @@ def test_text_settings_fingerprint_sensitivity():
         "ocr_lang": "eng",
         "ocr_dpi": 150,
         "ocr_psm": 3,
+        "min_sufficient_text": 100,
+        "max_text_read_size": 1000000,
         "ocr_enhanced": False,
         "use_mutool": False,
     }
@@ -815,6 +817,8 @@ def test_text_settings_fingerprint_sensitivity():
         ("ocr_lang", "deu"),
         ("ocr_dpi", 300),
         ("ocr_psm", 6),
+        ("min_sufficient_text", 5000),
+        ("max_text_read_size", 500000),
         ("ocr_enhanced", True),
         ("use_mutool", True),
     ):

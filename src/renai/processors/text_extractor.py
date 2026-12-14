@@ -105,6 +105,7 @@ class TextExtractor:
         extraction_pages: int = 10,
         head_ratio: float = 0.7,
         min_sufficient_text: int = 100,
+        max_text_read_size: int | None = None,
     ):
         """
         Initialize the text extractor.
@@ -117,6 +118,8 @@ class TextExtractor:
             extraction_pages: Safety limit for pages per side
             head_ratio: Head segment ratio for head-tail extraction
             min_sufficient_text: Minimum characters for successful extraction
+            max_text_read_size: Maximum characters read from plain-text files
+                (resolved from the app setting when None)
         """
         self.ocr_engine = ocr_engine
         self.extractor_name = extractor_name
@@ -128,6 +131,9 @@ class TextExtractor:
         self.extraction_pages = extraction_pages
         self.head_ratio = head_ratio
         self.min_sufficient_text = min_sufficient_text
+        self.max_text_read_size = (
+            max_text_read_size if max_text_read_size is not None else get_max_text_read_size()
+        )
         self.office_extensions = OFFICE_EXTENSIONS
         self.plain_text_extensions = PLAIN_TEXT_EXTENSIONS
         self.quarantine = Quarantine()
@@ -186,7 +192,8 @@ class TextExtractor:
             # move-to-folder runs produce different text for the same file, so
             # they must never share a row. The settings fingerprint covers every
             # knob that changes the produced text (length, mode, head ratio,
-            # pages, extractor backend, OCR language/DPI/PSM).
+            # pages, extractor backend, sufficiency threshold, plain-text read
+            # cap, OCR language/DPI/PSM).
             ocr = self.ocr_engine.text_cache_fingerprint_inputs()
             cache_key = TextCacheKey(
                 file_hash=file_hash,
@@ -197,6 +204,8 @@ class TextExtractor:
                     head_ratio=self.head_ratio,
                     extraction_pages=self.extraction_pages,
                     extractor=self.extractor_name,
+                    min_sufficient_text=self.min_sufficient_text,
+                    max_text_read_size=self.max_text_read_size,
                     # Engine-owned OCR knobs arrive through one explicit seam;
                     # explicit kwargs keep any future field drift a type error.
                     ocr_lang=ocr.ocr_lang,
@@ -348,9 +357,7 @@ class TextExtractor:
             Extracted text trimmed to target length, or empty string on failure.
         """
         try:
-            content = await asyncio.to_thread(
-                read_text_limited, file_path, get_max_text_read_size()
-            )
+            content = await asyncio.to_thread(read_text_limited, file_path, self.max_text_read_size)
             return self._apply_extraction_mode(content, target_length)
         except Exception as e:
             logger.error(f"Text read failed for {file_path.name}: {e}")

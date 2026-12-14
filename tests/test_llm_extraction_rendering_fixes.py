@@ -148,6 +148,8 @@ def test_text_settings_fingerprint_includes_ocr_page_settings():
         "ocr_lang": "eng",
         "ocr_dpi": 150,
         "ocr_psm": 3,
+        "min_sufficient_text": 100,
+        "max_text_read_size": 1000000,
         "ocr_enhanced": False,
         "use_mutool": True,
         "ocr_head_pages": 3,
@@ -161,6 +163,8 @@ def test_text_settings_fingerprint_includes_ocr_page_settings():
         ("ocr_tail_pages", 4),
         ("subprocess_timeout", 60),
         ("mutool_path", "/opt/mutool"),
+        ("min_sufficient_text", 5000),
+        ("max_text_read_size", 500000),
     ]:
         assert text_settings_fingerprint(**{**base, field: val}) != ref, field
 

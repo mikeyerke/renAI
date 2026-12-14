@@ -24,6 +24,9 @@ CACHE_EXPIRY = 86400  # 24 hours in seconds
 # caller degrades gracefully (stale cache) when it fails.
 HTTP_TIMEOUT_SEC = 6.0
 HTTP_STATUS_OK = 200
+# One-time WARNING flag: when every catalog source (fetch + cache) is
+# exhausted, capability lookups silently degrade to "unknown"; log why once.
+_catalog_unavailable_state = {"warned": False}
 
 
 def _remote_headers() -> dict[str, str]:
@@ -208,6 +211,17 @@ def _get_raw_catalog(force_refresh: bool = False) -> dict:
             if isinstance(data, dict) and (data.get("models") or data.get("providers")):
                 return data
 
+    # Every source exhausted: fetch failed and no usable cache (fresh or
+    # stale) exists. All capability lookups now degrade to "unknown" — log
+    # that once so users can learn why vision guidance went quiet, instead
+    # of failing silently at DEBUG.
+    if not _catalog_unavailable_state["warned"]:
+        logger.warning(
+            "models.dev catalog unavailable (fetch failed, no usable cache); "
+            "model capability lookups degrade to unknown."
+        )
+        _catalog_unavailable_state["warned"] = True
+
     return {"models": {}, "providers": {}}
 
 
@@ -237,6 +251,18 @@ def get_full_catalog(force_refresh: bool = False, openai_only: bool = True) -> d
         filtered_models = models
 
     return {"models": filtered_models, "providers": filtered_providers}
+
+
+def is_catalog_available(force_refresh: bool = False) -> bool:
+    """True when the models.dev catalog actually loaded (non-empty models).
+
+    A swallowed fetch failure yields an empty catalog, which makes every
+    ``is_vision_supported`` lookup return ``None``; callers use this to tell
+    "catalog unavailable" (worth surfacing to the user) apart from "model
+    unlisted in a loaded catalog" (a normal outcome for custom/self-hosted
+    models, which stays silent by design).
+    """
+    return bool(get_full_catalog(force_refresh=force_refresh, openai_only=False).get("models"))
 
 
 def get_models_catalog(force_refresh: bool = False, openai_only: bool = True) -> dict:

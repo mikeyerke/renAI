@@ -171,16 +171,20 @@ def display_warnings(
 
     # Vision work is done by the vision model, not the text model: the guard
     # above already aborts on an unsupported vision model, so this row only
-    # warns when the catalog lookup failed at guard time — and it must name
-    # the model that will actually run vision, including CLI overrides.
+    # warns when the models.dev catalog itself could not be loaded — the one
+    # case where the guard passes without verified support. A model that is
+    # merely unlisted in a loaded catalog stays silent (unknown by design,
+    # not unverified). The row must name the model that will actually run
+    # vision, including CLI overrides.
     if config.is_vision_required:
         effective_vision_model = config.effective_vision_model
         if effective_vision_model:
-            vision_ok = _vision_support_for(effective_vision_model)
-            if vision_ok is False:
+            from renai.utils.models_dev import is_catalog_available
+
+            if not is_catalog_available():
                 table.add_row(
                     msg.Warn.BADGE_VISION,
-                    msg.Warn.desc_vision(effective_vision_model),
+                    msg.Warn.desc_vision_unverified(effective_vision_model),
                 )
                 has_warnings = True
 
@@ -661,7 +665,9 @@ def evaluate_cmd(
         raise typer.Exit(code=1) from None
     except KeyboardInterrupt:
         console.print(msg.Prompt.EVAL_CANCELLED)
-        raise typer.Exit(code=0) from None
+        # A cancelled run is a failure, not success (issue #257 convention):
+        # 130 matches process-mode's SIGINT exit code.
+        raise typer.Exit(code=130) from None
 
 
 @app.command("providers")

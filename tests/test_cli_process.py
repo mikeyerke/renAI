@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import typer
 
-from renai.cli import display_warnings, process_cmd
+from renai.cli import display_warnings, evaluate_cmd, process_cmd
 from renai.models.schemas import FallbackMode, ProcessingConfig
 
 
@@ -106,8 +106,8 @@ def test_process_cmd_success(tmp_path):
         assert config.vision_max_pages == 4
 
 
-def test_display_warnings_uses_resolved_vision_override():
-    """The vision warning must validate the model that will actually run,
+def test_display_warnings_unverified_vision_names_effective_model():
+    """The unverified-vision row must name the model that will actually run,
     including --vision-model / --vision-provider overrides (carried on the config)."""
     config = ProcessingConfig(
         fallback_mode=FallbackMode.VISION,
@@ -116,13 +116,50 @@ def test_display_warnings_uses_resolved_vision_override():
     )
     with (
         patch("renai.cli.app_settings.show_warnings", True),
-        patch("renai.cli._vision_support_for", return_value=False) as mock_support,
+        patch("renai.utils.models_dev.is_catalog_available", return_value=False),
+        patch(
+            "renai.messages.cli.Warn.desc_vision_unverified", return_value="UNVERIFIED"
+        ) as mock_desc,
         patch("renai.cli.console.print"),
         patch("sys.stdin.isatty", return_value=False),
     ):
         display_warnings("rename", False, config)
 
-    mock_support.assert_called_once_with("custom-vision-model")
+    mock_desc.assert_called_once_with("custom-vision-model")
+
+
+def test_display_warnings_silent_for_unlisted_model_in_loaded_catalog():
+    """A loaded catalog that merely lacks the model stays silent: 'unknown' is
+    a deliberate outcome for custom/self-hosted models, not a lookup failure."""
+    config = ProcessingConfig(
+        fallback_mode=FallbackMode.VISION,
+        vision_provider="custom",
+        vision_model="self-hosted-model",
+    )
+    with (
+        patch("renai.cli.app_settings.show_warnings", True),
+        patch("renai.utils.models_dev.is_catalog_available", return_value=True),
+        patch("renai.messages.cli.Warn.desc_vision_unverified") as mock_desc,
+        patch("renai.cli.console.print"),
+        patch("sys.stdin.isatty", return_value=False),
+    ):
+        display_warnings("rename", False, config)
+
+    mock_desc.assert_not_called()
+
+
+def test_evaluate_cmd_keyboard_interrupt_exits_130(tmp_path):
+    """A cancelled evaluation must fail like a cancelled process run
+    (issue #257 convention: cancelled is non-zero), not exit 0."""
+    with (
+        patch("renai.cli.run_evaluation_pipeline", side_effect=KeyboardInterrupt),
+        patch("renai.cli.console") as mock_console,
+    ):
+        with pytest.raises(typer.Exit) as exc_info:
+            evaluate_cmd(directory=str(tmp_path))
+
+    assert exc_info.value.exit_code == 130
+    mock_console.print.assert_any_call("\n[yellow]Evaluation cancelled.[/yellow]")
 
 
 def test_process_cmd_keyboard_interrupt(tmp_path):

@@ -182,4 +182,4 @@ segments are omitted automatically, and lengths are bounded by `max_filename_len
 | :---: | :--- |
 | `0` | Success (all processed files succeeded, or command completed normally). |
 | `1` | Setup/configuration error, rejected CLI flag, cancelled confirmation prompt, any failed file in `renai process`, or failed revert in `renai undo`. |
-| `130` | Interrupted by user (`Ctrl+C` / `SIGINT`) during `renai process` (prints processed count and undo hint). |
+| `130` | Interrupted by user (`Ctrl+C` / `SIGINT`) during `renai process` (prints processed count and undo hint) or `renai evaluate`. |

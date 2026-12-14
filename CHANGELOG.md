@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A vision run whose models.dev catalog could not be loaded now shows an explicit "could not be verified" warning row naming the effective vision model. Previously that row was unreachable (it keyed on the unsupported verdict, which the guard already aborts on), so catalog failures passed silently. A model that is merely unlisted in a loaded catalog keeps the silent treatment (deliberately unknown, not unverified).
+- The one-time WARNING for a models.dev catalog that loaded empty (fetch failed, no usable cache) now actually fires from the catalog loader; it was previously dead code because fetch errors were swallowed before the logging site could trigger.
+- `renai evaluate` now exits with code 130 on Ctrl+C, matching `renai process` and the repo-wide "cancelled is a failure" convention (issue #257), instead of 0.
 - Text cache keys now fingerprint `min_sufficient_text` and `max_text_read_size`, so changing either re-extracts instead of serving stale text (one-time text-cache invalidation on upgrade).
 - `process` no longer crashes with a raw `ValueError` traceback when `fallback_mode` in settings is invalid while a valid `--fallback-mode` CLI flag is given; it now shows the friendly setup-failed panel like other config errors.
 

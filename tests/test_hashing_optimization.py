@@ -73,8 +73,18 @@ class TestOCRKnobsReachTextCacheFingerprint:
     actually handed to the cache read.
     """
 
-    async def _fingerprint_for(self, tmp_path: Path, engine: OCREngine) -> str:
-        extractor = TextExtractor(ocr_engine=engine)
+    async def _fingerprint_for(
+        self,
+        tmp_path: Path,
+        engine: OCREngine,
+        min_sufficient_text: int = 100,
+        max_text_read_size: int | None = None,
+    ) -> str:
+        extractor = TextExtractor(
+            ocr_engine=engine,
+            min_sufficient_text=min_sufficient_text,
+            max_text_read_size=max_text_read_size,
+        )
         with (
             patch(
                 "renai.processors.text_extractor.read_text_cache",
@@ -100,6 +110,8 @@ class TestOCRKnobsReachTextCacheFingerprint:
             head_ratio=extractor.head_ratio,
             extraction_pages=extractor.extraction_pages,
             extractor=extractor.extractor_name,
+            min_sufficient_text=extractor.min_sufficient_text,
+            max_text_read_size=extractor.max_text_read_size,
             ocr_lang=ocr.ocr_lang,
             ocr_dpi=ocr.ocr_dpi,
             ocr_psm=ocr.ocr_psm,
@@ -112,6 +124,31 @@ class TestOCRKnobsReachTextCacheFingerprint:
         )
         assert key.settings_fingerprint == expected
         return key.settings_fingerprint
+
+    @pytest.mark.asyncio
+    async def test_min_sufficient_text_change_changes_settings_fingerprint(
+        self, tmp_path: Path
+    ) -> None:
+        """The sufficiency threshold gates OCR fallback, so it must ride the key.
+
+        Under the low threshold a file's primary text is cached as sufficient;
+        raising the threshold must force re-extraction (which may produce OCR
+        text) instead of serving the row keyed under the old threshold.
+        """
+        engine = OCREngine(use_mutool=False, silent=True, ocr_lang="eng")
+        first = await self._fingerprint_for(tmp_path, engine, min_sufficient_text=100)
+        second = await self._fingerprint_for(tmp_path, engine, min_sufficient_text=5000)
+        assert first != second
+
+    @pytest.mark.asyncio
+    async def test_max_text_read_size_change_changes_settings_fingerprint(
+        self, tmp_path: Path
+    ) -> None:
+        """The plain-text read cap truncates produced text, so it must ride the key."""
+        engine = OCREngine(use_mutool=False, silent=True, ocr_lang="eng")
+        first = await self._fingerprint_for(tmp_path, engine)
+        second = await self._fingerprint_for(tmp_path, engine, max_text_read_size=500000)
+        assert first != second
 
     @pytest.mark.asyncio
     async def test_psm_change_changes_settings_fingerprint(self, tmp_path: Path) -> None:

@@ -527,9 +527,10 @@ def process_cmd(
     """Process files in a directory."""
     # Resolve omitted CLI options from app_settings at runtime rather than
     # at import time so malformed config or post-import overrides work cleanly.
+    # provider/model have no ProcessingConfig field (per-run pipeline params),
+    # so they are resolved here; recursive comes from the built config below.
     resolved_provider = provider if provider is not None else app_settings.provider
     resolved_model = model if model is not None else app_settings.model
-    resolved_recursive = recursive if recursive is not None else app_settings.recursive
 
     # An invalid settings.toml must stop the run with a clear message naming the
     # offending field instead of silently continuing on factory defaults.
@@ -615,7 +616,7 @@ def process_cmd(
     check_vision_model_guard(config)
 
     _print_process_header(root_dir, mode, resolved_provider, resolved_model)
-    display_warnings(mode, resolved_recursive, config, dry_run=dry_run)
+    display_warnings(mode, config.recursive, config, dry_run=dry_run)
     _run_process_pipeline(config, root_dir, resolved_provider, resolved_model)
 
 

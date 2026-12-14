@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text cache keys now fingerprint `min_sufficient_text` and `max_text_read_size`, so changing either re-extracts instead of serving stale text (one-time text-cache invalidation on upgrade).
 - `process` no longer crashes with a raw `ValueError` traceback when `fallback_mode` in settings is invalid while a valid `--fallback-mode` CLI flag is given; it now shows the friendly setup-failed panel like other config errors.
 
 ### Deprecated

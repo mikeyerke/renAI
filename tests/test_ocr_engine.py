@@ -422,6 +422,8 @@ class TestTextCacheFingerprintInputs:
         }
         via_seam = text_settings_fingerprint(
             **common,
+            min_sufficient_text=100,
+            max_text_read_size=1_000_000,
             ocr_lang=inputs.ocr_lang,
             ocr_dpi=inputs.ocr_dpi,
             ocr_psm=inputs.ocr_psm,
@@ -434,6 +436,8 @@ class TestTextCacheFingerprintInputs:
         )
         literal = text_settings_fingerprint(
             **common,
+            min_sufficient_text=100,
+            max_text_read_size=1_000_000,
             ocr_lang="eng",
             ocr_dpi=200,
             ocr_psm=6,

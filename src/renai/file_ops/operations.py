@@ -3,6 +3,7 @@ File operations module - handles safe file movement, audit recording, and path o
 """
 
 import contextlib
+import contextvars
 import dataclasses
 import errno
 import json
@@ -12,7 +13,7 @@ import shutil
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +39,40 @@ LEGACY_RUN_ID = "legacy"
 
 # Run id currently associated with the active pipeline run. Recorded on every
 # undo entry so ``undo_last_operation`` can revert only the most recent run.
-_current_run_id: str | None = None
+# A ContextVar (not a module global) so overlapping in-process runs attribute
+# their journal entries to their own run instead of to whoever started last;
+# asyncio.to_thread/create_task copies inherit the value set for their run.
+_current_run_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "renai_undo_run_id", default=None
+)
 
 
 def begin_undo_run() -> str:
-    """Start a new undo run: subsequent undo entries share the returned run id."""
-    global _current_run_id  # noqa: PLW0603 - single-writer run-scoped session state
-    _current_run_id = uuid.uuid4().hex
-    return _current_run_id
+    """Start a new undo run: subsequent undo entries share the returned run id.
+
+    Library convenience entry point: the id stays active until the next call.
+    ``run_pipeline`` uses :func:`undo_run_scope` instead, so the id is reset
+    even when setup fails or the run is interrupted.
+
+    The id is context-local: asyncio tasks and ``asyncio.to_thread`` inherit
+    it, but raw ``threading.Thread`` workers do not unless they run with a
+    copied context (``contextvars.copy_context().run``).
+    """
+    run_id = uuid.uuid4().hex
+    _current_run_id.set(run_id)
+    return run_id
+
+
+@contextlib.contextmanager
+def undo_run_scope() -> Iterator[str]:
+    """Scope a new undo run id: entries recorded inside share it, and the
+    previous value is restored on exit (including on exceptions)."""
+    run_id = uuid.uuid4().hex
+    token = _current_run_id.set(run_id)
+    try:
+        yield run_id
+    finally:
+        _current_run_id.reset(token)
 
 
 @dataclasses.dataclass
@@ -212,7 +239,7 @@ def record_undo_entry(
         "old_path": str(old_path),
         "new_path": str(new_path),
         "operation_type": operation_type,
-        "run_id": run_id or _current_run_id or uuid.uuid4().hex,
+        "run_id": run_id or _current_run_id.get() or uuid.uuid4().hex,
     }
     try:
         with _undo_lock:

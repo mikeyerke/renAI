@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Overlapping in-process pipeline runs no longer attribute undo journal entries to whichever run started last: the undo run id now travels in a context variable scoped inside `run_pipeline`, so `renai undo` reverts exactly the intended run. A failed engine setup also no longer leaves a stale run id attached to the caller's context.
 - A vision run whose models.dev catalog could not be loaded now shows an explicit "could not be verified" warning row naming the effective vision model. Previously that row was unreachable (it keyed on the unsupported verdict, which the guard already aborts on), so catalog failures passed silently. A model that is merely unlisted in a loaded catalog keeps the silent treatment (deliberately unknown, not unverified).
 - The models.dev catalog loader now logs a one-time WARNING when a fetch fails and no usable cache (fresh or stale) exists, so degraded capability lookups are visible rather than silent.
 - `renai evaluate` now exits with code 130 on Ctrl+C, matching `renai process` and the repo-wide "cancelled is a failure" convention (issue #257), instead of 0.

@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 import typer
+from rich.console import Console
+from rich.panel import Panel
 
 from renai.cli import display_warnings, evaluate_cmd, process_cmd
 from renai.models.schemas import FallbackMode, ProcessingConfig
@@ -108,7 +110,8 @@ def test_process_cmd_success(tmp_path):
 
 def test_display_warnings_unverified_vision_names_effective_model():
     """The unverified-vision row must name the model that will actually run,
-    including --vision-model / --vision-provider overrides (carried on the config)."""
+    including --vision-model / --vision-provider overrides (carried on the config),
+    and the rendered warning panel must actually include that row."""
     config = ProcessingConfig(
         fallback_mode=FallbackMode.VISION,
         vision_provider="custom",
@@ -120,12 +123,43 @@ def test_display_warnings_unverified_vision_names_effective_model():
         patch(
             "renai.messages.cli.Warn.desc_vision_unverified", return_value="UNVERIFIED"
         ) as mock_desc,
-        patch("renai.cli.console.print"),
+        patch("renai.cli.console.print") as mock_print,
         patch("sys.stdin.isatty", return_value=False),
     ):
         display_warnings("rename", False, config)
 
     mock_desc.assert_called_once_with("custom-vision-model")
+    mock_print.assert_called_once()
+    panel = mock_print.call_args.args[0]
+    assert isinstance(panel, Panel)
+    render_console = Console(record=True, width=100, force_terminal=False)
+    with render_console.capture() as capture:
+        render_console.print(panel)
+    rendered = capture.get()
+    assert "VISION MODEL" in rendered
+    assert "UNVERIFIED" in rendered
+
+
+def test_display_warnings_treats_catalog_check_failure_as_unavailable():
+    """A crashy catalog check degrades to the unverified warning instead of crashing."""
+    config = ProcessingConfig(
+        fallback_mode=FallbackMode.VISION,
+        vision_provider="custom",
+        vision_model="custom-vision-model",
+    )
+    with (
+        patch("renai.cli.app_settings.show_warnings", True),
+        patch("renai.utils.models_dev.is_catalog_available", side_effect=RuntimeError("boom")),
+        patch(
+            "renai.messages.cli.Warn.desc_vision_unverified", return_value="UNVERIFIED"
+        ) as mock_desc,
+        patch("renai.cli.console.print") as mock_print,
+        patch("sys.stdin.isatty", return_value=False),
+    ):
+        display_warnings("rename", False, config)
+
+    mock_desc.assert_called_once_with("custom-vision-model")
+    mock_print.assert_called_once()
 
 
 def test_display_warnings_silent_for_unlisted_model_in_loaded_catalog():

@@ -88,7 +88,9 @@ Symlinks are skipped during extraction to prevent arbitrary file reads.
 
 > **Vision startup guard:** When `--fallback-mode vision` or `--rename-images` is active, renAI checks
 > `vision_provider`/`vision_model` at startup and validates vision capability against the `models.dev` catalog. If the
-> model is unconfigured or explicitly marked as non-vision-capable, the command exits with status `1`.
+> model is unconfigured or explicitly marked as non-vision-capable, the command exits with status `1`. If the entire
+> `models.dev` catalog is unavailable, the guard passes without verification and the pre-run warning panel shows an
+> explicit unverified-vision row naming the effective vision model.
 
 ---
 
@@ -182,4 +184,4 @@ segments are omitted automatically, and lengths are bounded by `max_filename_len
 | :---: | :--- |
 | `0` | Success (all processed files succeeded, or command completed normally). |
 | `1` | Setup/configuration error, rejected CLI flag, cancelled confirmation prompt, any failed file in `renai process`, or failed revert in `renai undo`. |
-| `130` | Interrupted by user (`Ctrl+C` / `SIGINT`) during `renai process` (prints processed count and undo hint) or `renai evaluate`. |
+| `130` | Interrupted by user (`Ctrl+C` / `SIGINT`) during `renai process` (prints processed count and undo hint) or `renai evaluate` (prints `Evaluation cancelled.`). |

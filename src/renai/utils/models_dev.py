@@ -6,6 +6,7 @@ import contextlib
 import functools
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -27,6 +28,7 @@ HTTP_STATUS_OK = 200
 # One-time WARNING flag: when every catalog source (fetch + cache) is
 # exhausted, capability lookups silently degrade to "unknown"; log why once.
 _catalog_unavailable_state = {"warned": False}
+_catalog_unavailable_lock = threading.Lock()
 
 
 def _remote_headers() -> dict[str, str]:
@@ -215,12 +217,13 @@ def _get_raw_catalog(force_refresh: bool = False) -> dict:
     # stale) exists. All capability lookups now degrade to "unknown" — log
     # that once so users can learn why vision guidance went quiet, instead
     # of failing silently at DEBUG.
-    if not _catalog_unavailable_state["warned"]:
-        logger.warning(
-            "models.dev catalog unavailable (fetch failed, no usable cache); "
-            "model capability lookups degrade to unknown."
-        )
-        _catalog_unavailable_state["warned"] = True
+    with _catalog_unavailable_lock:
+        if not _catalog_unavailable_state["warned"]:
+            logger.warning(
+                "models.dev catalog unavailable (fetch failed, no usable cache); "
+                "model capability lookups degrade to unknown."
+            )
+            _catalog_unavailable_state["warned"] = True
 
     return {"models": {}, "providers": {}}
 
@@ -242,27 +245,30 @@ def get_full_catalog(force_refresh: bool = False, openai_only: bool = True) -> d
         filtered_providers = {
             k: v for k, v in providers.items() if is_openai_supported_provider(k, v)
         }
-    else:
-        filtered_providers = providers
-
-    if models and filtered_providers:
+        # Providers present but none OpenAI-compatible means the filtered view
+        # is genuinely empty; do not fall back to raw models the vision lookup
+        # would then treat as available.
         filtered_models = {k: v for k, v in models.items() if k.split("/")[0] in filtered_providers}
     else:
+        # Legacy models.json payload carries models without provider metadata.
+        filtered_providers = {}
         filtered_models = models
 
     return {"models": filtered_models, "providers": filtered_providers}
 
 
 def is_catalog_available(force_refresh: bool = False) -> bool:
-    """True when the models.dev catalog actually loaded (non-empty models).
+    """True when the OpenAI-compatible models view actually has models.
 
-    A swallowed fetch failure yields an empty catalog, which makes every
-    ``is_vision_supported`` lookup return ``None``; callers use this to tell
-    "catalog unavailable" (worth surfacing to the user) apart from "model
-    unlisted in a loaded catalog" (a normal outcome for custom/self-hosted
-    models, which stays silent by design).
+    Derives availability from the same lookup path as ``is_vision_supported``:
+    ``get_models_catalog()`` (the default ``openai_only=True`` view). A fetch
+    failure yields an empty view, as does a loaded catalog containing zero
+    OpenAI-compatible providers/models; either way every vision lookup sees no
+    models. Callers use this to tell "catalog unavailable" (worth surfacing to
+    the user) apart from "model unlisted in a loaded catalog" (a normal outcome
+    for custom/self-hosted models, which stays silent by design).
     """
-    return bool(get_full_catalog(force_refresh=force_refresh, openai_only=False).get("models"))
+    return bool(get_models_catalog(force_refresh=force_refresh))
 
 
 def get_models_catalog(force_refresh: bool = False, openai_only: bool = True) -> dict:

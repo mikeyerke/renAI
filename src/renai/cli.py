@@ -141,6 +141,20 @@ def handle_clear_cache() -> None:
         console.print(msg.Info.CACHE_DB_RESET)
 
 
+def _is_vision_catalog_available() -> bool:
+    """Check models.dev catalog availability without crashing the warning panel."""
+    from renai.utils.models_dev import is_catalog_available
+
+    try:
+        return is_catalog_available()
+    except Exception:
+        logger.warning(
+            "Vision catalog availability check failed; treating catalog as unavailable.",
+            exc_info=True,
+        )
+        return False
+
+
 def display_warnings(
     mode: str,
     recursive: bool,
@@ -178,15 +192,12 @@ def display_warnings(
     # vision, including CLI overrides.
     if config.is_vision_required:
         effective_vision_model = config.effective_vision_model
-        if effective_vision_model:
-            from renai.utils.models_dev import is_catalog_available
-
-            if not is_catalog_available():
-                table.add_row(
-                    msg.Warn.BADGE_VISION,
-                    msg.Warn.desc_vision_unverified(effective_vision_model),
-                )
-                has_warnings = True
+        if effective_vision_model and not _is_vision_catalog_available():
+            table.add_row(
+                msg.Warn.BADGE_VISION,
+                msg.Warn.desc_vision_unverified(effective_vision_model),
+            )
+            has_warnings = True
 
     if not has_warnings:
         return

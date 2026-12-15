@@ -17,7 +17,7 @@ class MockProcessor:
     def supported_extensions(self):
         return {".pdf", ".epub", ".mobi", ".docx", ".txt", ".md"}
 
-    def quarantine_contains(self, entry) -> bool:
+    def quarantine_contains(self, _path: Path) -> bool:
         # collect_files queries the quarantine index on every supported file;
         # the benchmark tree has no quarantine folders (see
         # orchestrator.collect_files for the interface contract).

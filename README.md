@@ -25,9 +25,7 @@ both cloud providers (DeepInfra, OpenRouter, OpenAI, and `models.dev` catalog pr
 ### Prerequisites
 
 1. **Python 3.12+**
-
 2. **[uv](https://docs.astral.sh/uv/)** (recommended package manager)
-
 3. **Tesseract OCR** (required for OCR fallback on scanned PDFs) —
    [Windows builds](https://github.com/UB-Mannheim/tesseract/wiki/Tesseract-at-UB-Mannheim), or:
 

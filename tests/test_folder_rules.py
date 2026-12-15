@@ -14,6 +14,7 @@ import os
 import sys
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -61,6 +62,11 @@ def _toml_path(path: Path) -> str:
     trip up TOML's escape handling, e.g. ``C:\\data`` being read as an escape.
     """
     return path.as_posix()
+
+
+def _platform_folds_case() -> bool:
+    """Whether the host platform folds path case under folder-rule matching."""
+    return sys.platform == "darwin" or os.path.normcase("A") == os.path.normcase("a")
 
 
 def _patched_layers(user: Path, default: Path = MISSING, package: Path = MISSING):
@@ -307,7 +313,7 @@ categories = ["Deep"]
         )
         with _patched_layers(user):
             rule = get_folder_rule_for(tmp_path / "base" / "x.pdf")
-        folds = sys.platform == "darwin" or os.path.normcase("A") == os.path.normcase("a")
+        folds = _platform_folds_case()
         if folds:
             assert rule is not None
             assert "Folded" in rule.categories["en"]
@@ -330,16 +336,24 @@ class TestIsPathPrefix:
         assert fr._is_path_prefix(Path("/data/x"), Path("/")) is True
 
     def test_case_folding_follows_platform(self):
-        folds = sys.platform == "darwin" or os.path.normcase("A") == os.path.normcase("a")
+        folds = _platform_folds_case()
         assert fr._is_path_prefix(Path("/Data/X/y"), Path("/data/x")) is folds
 
-    @pytest.mark.parametrize(("platform", "matches"), [("darwin", True), ("linux", False)])
-    def test_case_folding_platform_policy(self, platform, matches):
-        # Simulate a POSIX host so this checks both branches on every CI platform.
-        with (
-            patch.object(fr.sys, "platform", platform),
-            patch.object(fr.os.path, "normcase", side_effect=lambda path: path),
-        ):
+    @pytest.mark.parametrize(
+        ("platform", "normcase", "matches"),
+        [
+            pytest.param("darwin", lambda path: path, True, id="darwin"),
+            pytest.param("linux", lambda path: path, False, id="linux"),
+            pytest.param("win32", str.lower, True, id="win32"),
+        ],
+    )
+    def test_case_folding_platform_policy(self, platform, normcase, matches):
+        fake_sys = SimpleNamespace(platform=platform)
+        fake_os = SimpleNamespace(
+            path=SimpleNamespace(normcase=normcase),
+            sep=os.sep,
+        )
+        with patch.object(fr, "sys", fake_sys), patch.object(fr, "os", fake_os):
             assert fr._is_path_prefix(Path("/Data/X/y"), Path("/data/x")) is matches
 
 

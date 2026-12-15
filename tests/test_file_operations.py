@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -619,12 +620,11 @@ class TestUndoJournal:
         assert result.failed == 1
         assert len(_load_undo_entries(tmp_path)) == 0
 
-    def test_overlapping_run_scopes_attribute_entries_independently(self, tmp_path):
-        """Overlapping run scopes keep separate run ids.
+    def test_nested_run_scopes_attribute_entries_independently(self, tmp_path):
+        """Nested synchronous run scopes attribute entries to the active scope.
 
-        Library callers can run pipelines concurrently (asyncio.gather over
-        run_pipeline); the old module-global run id attributed every entry to
-        whichever run started last, so one `undo` reverted a mixture."""
+        Entries recorded inside the inner scope carry the inner id; entries
+        recorded before and after it carry the outer id."""
         from renai.file_ops.operations import (
             _load_undo_entries,
             record_undo_entry,
@@ -642,21 +642,88 @@ class TestUndoJournal:
         assert by_id == {outer_id, inner_id}
         assert sum(1 for e in entries if e["run_id"] == inner_id) == 1
 
-    def test_run_scope_resets_after_exit(self, tmp_path):
-        """A finished (or failed-setup) run must not claim later entries.
+    async def test_concurrent_run_scopes_isolate_entries_across_threads(self, tmp_path):
+        """Concurrent asyncio tasks record undo entries under their own run id.
 
-        run_pipeline scopes the id inside its try block, so a failed
-        setup_engines call leaves no run id attached to the caller's context;
-        entries recorded outside any scope get a fresh per-entry id."""
-        from renai.file_ops.operations import _load_undo_entries, record_undo_entry, undo_run_scope
+        Each task enters its own undo_run_scope and records through
+        asyncio.to_thread (the real move path). The barrier ensures both scopes
+        are active before either thread records, so a module-global run id
+        would misattribute entries."""
+        from renai.file_ops.operations import (
+            _current_run_id,
+            _load_undo_entries,
+            record_undo_entry,
+            undo_run_scope,
+        )
 
-        with undo_run_scope() as scoped_id:
-            pass
+        ready = [asyncio.Event(), asyncio.Event()]
+
+        async def run_scoped(index: int) -> str:
+            with undo_run_scope() as run_id:
+                ready[index].set()
+                await ready[1 - index].wait()
+                await asyncio.to_thread(
+                    record_undo_entry,
+                    tmp_path / f"old_{index}.txt",
+                    tmp_path / f"new_{index}.txt",
+                    cache_dir=tmp_path,
+                )
+                return run_id
+
+        run_ids = await asyncio.gather(run_scoped(0), run_scoped(1))
+        assert _current_run_id.get() is None
+
+        entries = _load_undo_entries(tmp_path)
+        by_old = {Path(e["old_path"]).name: e["run_id"] for e in entries}
+        assert by_old == {"old_0.txt": run_ids[0], "old_1.txt": run_ids[1]}
+        assert len(set(run_ids)) == 2
+
+    def test_run_scope_resets_and_restores_previous_id_after_exit(self, tmp_path):
+        """Run scopes restore the previous context value on exit.
+
+        An inner scope restores the outer id; the outermost scope restores
+        ``None``; entries recorded outside any scope get a fresh per-entry id
+        rather than inheriting a finished scope's id.
+        """
+        from renai.file_ops.operations import (
+            _current_run_id,
+            _load_undo_entries,
+            record_undo_entry,
+            undo_run_scope,
+        )
+
+        assert _current_run_id.get() is None
+        with undo_run_scope() as outer_id:
+            with undo_run_scope() as inner_id:
+                assert inner_id != outer_id
+                assert _current_run_id.get() == inner_id
+            assert _current_run_id.get() == outer_id
+        assert _current_run_id.get() is None
+
         record_undo_entry(tmp_path / "a", tmp_path / "b", cache_dir=tmp_path)
 
         entries = _load_undo_entries(tmp_path)
         assert len(entries) == 1
-        assert entries[0]["run_id"] != scoped_id
+        assert entries[0]["run_id"] not in {outer_id, inner_id}
+
+    async def test_failed_setup_engines_leaves_caller_context_unscoped(self, tmp_path):
+        """run_pipeline enters undo_run_scope only after setup_engines succeeds.
+
+        A failed setup raises before the scope is entered, leaving no run id on
+        the calling async context."""
+        from unittest.mock import AsyncMock
+
+        import renai.processors.orchestrator as orch
+        from renai.file_ops.operations import _current_run_id
+
+        assert _current_run_id.get() is None
+        with (
+            patch.object(orch, "setup_engines", AsyncMock(side_effect=RuntimeError("setup boom"))),
+            pytest.raises(RuntimeError, match="setup boom"),
+        ):
+            await orch.run_pipeline(tmp_path, provider="openai")
+
+        assert _current_run_id.get() is None
 
     def test_undo_reaches_older_run_after_missing_file_in_newest_run(self, tmp_path):
         """Deleting one renamed file from the newest run must not block older runs (#285)."""

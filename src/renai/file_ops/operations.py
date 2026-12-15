@@ -53,6 +53,10 @@ def begin_undo_run() -> str:
     Library convenience entry point: the id stays active until the next call.
     ``run_pipeline`` uses :func:`undo_run_scope` instead, so the id is reset
     even when setup fails or the run is interrupted.
+
+    The id is context-local: asyncio tasks and ``asyncio.to_thread`` inherit
+    it, but raw ``threading.Thread`` workers do not unless they run with a
+    copied context (``contextvars.copy_context().run``).
     """
     run_id = uuid.uuid4().hex
     _current_run_id.set(run_id)
